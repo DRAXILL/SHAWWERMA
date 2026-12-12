@@ -10,13 +10,18 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@tma.js/init-data-node": "^2.0.8",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/telegram-web-app": "^10.1.0",
+    "@vercel/node": "^39.0.1",
     "@vitejs/devtools": "^0.8.3",
     "@vitejs/devtools-rolldown": "^0.8.3",
     "@vitejs/devtools-vite": "^0.8.3",
