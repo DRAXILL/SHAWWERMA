@@ -2,121 +2,151 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { sql } from '../server/db.js';
 import { verifyTelegramInitData } from '../server/auth.js';
 
-interface CartInputItem {
-  menuItemId: number;
-  quantity: number;
+interface RawOrderItem {
+  menuItemId?: unknown;
+  menu_item_id?: unknown;
+  itemId?: unknown;
+  quantity?: unknown;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const initData =
-    (req.headers['x-telegram-init-data'] as string | undefined) ||
-    (req.body?.initData as string | undefined) ||
-    '';
-
-  let tgUser: { id: number; username?: string; first_name?: string; last_name?: string };
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Method Not Allowed' });
+  }
 
   try {
-    tgUser = verifyTelegramInitData(initData);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unauthorized';
-    return res.status(401).json({ error: message });
-  }
+    const rawInitData =
+      (req.headers['x-telegram-init-data'] as string | undefined) ||
+      (typeof req.body?.initData === 'string' ? req.body.initData : '');
 
-  if (req.method === 'GET') {
+    let tgUser: ReturnType<typeof verifyTelegramInitData>;
     try {
-      const orders = await sql`
-        SELECT o.id, o.status, o.total_price, o.comment, o.created_at
-        FROM orders o
-        JOIN users u ON u.id = o.user_id
-        WHERE u.telegram_id = ${tgUser.id}
-        ORDER BY o.created_at DESC, o.id DESC
-        LIMIT 20
-      `;
-      return res.status(200).json({ orders });
-    } catch (err) {
-      console.error('GET /api/orders error:', err);
-      return res.status(500).json({ error: 'Failed to load orders' });
+      tgUser = verifyTelegramInitData(rawInitData);
+    } catch (authErr) {
+      const msg = authErr instanceof Error ? authErr.message : 'Unauthorized';
+      const statusCode = msg.includes('BOT_TOKEN') ? 500 : 401;
+      return res.status(statusCode).json({ error: msg });
     }
-  }
 
-  if (req.method === 'POST') {
-    const rawItems = Array.isArray(req.body?.items) ? (req.body.items as CartInputItem[]) : [];
-    const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 300) : null;
+    const rawItems: RawOrderItem[] = Array.isArray(req.body?.items) ? req.body.items : [];
+    const comment =
+      typeof req.body?.comment === 'string' && req.body.comment.trim().length > 0
+        ? req.body.comment.trim().slice(0, 500)
+        : null;
 
-    const cleanItems = rawItems
-      .map((item) => ({
-        menuItemId: Number(item.menuItemId),
-        quantity: Math.floor(Number(item.quantity)),
-      }))
-      .filter((item) => Number.isInteger(item.menuItemId) && item.menuItemId > 0 && item.quantity > 0);
-
-    if (cleanItems.length === 0) {
+    if (rawItems.length === 0) {
       return res.status(400).json({ error: 'Cart is empty' });
     }
 
-    try {
-      const menuIds = cleanItems.map((i) => i.menuItemId);
-      const dbMenu = await sql`
-        SELECT id, price
-        FROM menu_items
-        WHERE id = ANY(${menuIds}) AND is_available = TRUE
-      `;
+    // Нормализуем и объединяем одинаковые позиции меню
+    const qtyByItemId = new Map<number, number>();
+    for (const row of rawItems) {
+      const candidateId = row?.menuItemId ?? row?.menu_item_id ?? row?.itemId;
+      const itemId = Number(candidateId);
+      const qty = Number(row?.quantity);
 
-      const priceMap = new Map<number, number>();
-      for (const row of dbMenu) {
-        priceMap.set(Number(row.id), Number(row.price));
+      if (!Number.isInteger(itemId) || itemId <= 0) {
+        return res.status(400).json({ error: 'Invalid menu item id' });
+      }
+      if (!Number.isInteger(qty) || qty <= 0 || qty > 50) {
+        return res.status(400).json({ error: 'Invalid quantity' });
       }
 
-      const normalizedItems: { menuItemId: number; quantity: number; unitPrice: number }[] = [];
-      let totalPrice = 0;
-
-      for (const item of cleanItems) {
-        const unitPrice = priceMap.get(item.menuItemId);
-        if (unitPrice === undefined) {
-          return res.status(400).json({ error: `Item #${item.menuItemId} is unavailable` });
-        }
-        normalizedItems.push({
-          menuItemId: item.menuItemId,
-          quantity: item.quantity,
-          unitPrice,
-        });
-        totalPrice += unitPrice * item.quantity;
-      }
-
-      const [userRow] = await sql`
-        INSERT INTO users (telegram_id, username, first_name, last_name)
-        VALUES (
-          ${tgUser.id},
-          ${tgUser.username ?? null},
-          ${tgUser.first_name ?? 'Guest'},
-          ${tgUser.last_name ?? null}
-        )
-        ON CONFLICT (telegram_id) DO UPDATE SET
-          username = EXCLUDED.username,
-          first_name = EXCLUDED.first_name,
-          last_name = EXCLUDED.last_name
-        RETURNING id
-      `;
-
-      const [orderRow] = await sql`
-        INSERT INTO orders (user_id, status, total_price, comment)
-        VALUES (${userRow.id}, 'new', ${totalPrice.toFixed(2)}, ${comment})
-        RETURNING id, status, total_price, comment, created_at
-      `;
-
-      for (const item of normalizedItems) {
-        await sql`
-          INSERT INTO order_items (order_id, menu_item_id, quantity, unit_price)
-          VALUES (${orderRow.id}, ${item.menuItemId}, ${item.quantity}, ${item.unitPrice.toFixed(2)})
-        `;
-      }
-
-      return res.status(201).json({ order: orderRow });
-    } catch (err) {
-      console.error('POST /api/orders error:', err);
-      return res.status(500).json({ error: 'Failed to create order' });
+      qtyByItemId.set(itemId, (qtyByItemId.get(itemId) ?? 0) + qty);
     }
-  }
 
-  return res.status(405).json({ error: 'Method not allowed' });
+    // 1. Создаём или обновляем пользователя Telegram в users
+    const userRows = await sql`
+      INSERT INTO users (telegram_id, username, first_name, last_name)
+      VALUES (
+        ${tgUser.id},
+        ${tgUser.username ?? null},
+        ${tgUser.first_name || 'User'},
+        ${tgUser.last_name ?? null}
+      )
+      ON CONFLICT (telegram_id) DO UPDATE SET
+        username = EXCLUDED.username,
+        first_name = EXCLUDED.first_name,
+        last_name = EXCLUDED.last_name,
+        updated_at = NOW()
+      RETURNING id
+    `;
+
+    const userId = Number(userRows[0]?.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(500).json({ error: 'Failed to resolve user' });
+    }
+
+    // 2. Сверяем позиции и цены из menu_items
+    const itemIds = Array.from(qtyByItemId.keys());
+    const dbItems = await sql`
+      SELECT id, title, price, is_available
+      FROM menu_items
+      WHERE id = ANY(${itemIds})
+    `;
+
+    const dbItemMap = new Map<
+      number,
+      { id: number; title: string; price: number; is_available: boolean }
+    >();
+    for (const m of dbItems) {
+      dbItemMap.set(Number(m.id), {
+        id: Number(m.id),
+        title: String(m.title),
+        price: Number(m.price),
+        is_available: Boolean(m.is_available),
+      });
+    }
+
+    let totalPrice = 0;
+    const normalizedItems: Array<{ menuItemId: number; quantity: number; unitPrice: number }> = [];
+
+    for (const [menuItemId, quantity] of qtyByItemId.entries()) {
+      const found = dbItemMap.get(menuItemId);
+      if (!found) {
+        return res.status(400).json({ error: `Menu item #${menuItemId} not found` });
+      }
+      if (!found.is_available) {
+        return res.status(400).json({ error: `Menu item "${found.title}" is unavailable` });
+      }
+      totalPrice += found.price * quantity;
+      normalizedItems.push({
+        menuItemId,
+        quantity,
+        unitPrice: found.price,
+      });
+    }
+
+    // 3. Создаём заказ в orders
+    const orderRows = await sql`
+      INSERT INTO orders (user_id, status, total_price, comment)
+      VALUES (${userId}, 'new', ${totalPrice.toFixed(2)}, ${comment})
+      RETURNING id, status, total_price, comment, created_at
+    `;
+
+    const createdOrder = orderRows[0];
+    if (!createdOrder?.id) {
+      return res.status(500).json({ error: 'Failed to insert order' });
+    }
+
+    // 4. Записываем позиции заказа в order_items
+    for (const item of normalizedItems) {
+      await sql`
+        INSERT INTO order_items (order_id, menu_item_id, quantity, unit_price)
+        VALUES (${createdOrder.id}, ${item.menuItemId}, ${item.quantity}, ${item.unitPrice.toFixed(2)})
+        ON CONFLICT (order_id, menu_item_id) DO UPDATE SET
+          quantity = order_items.quantity + EXCLUDED.quantity,
+          unit_price = EXCLUDED.unit_price
+      `;
+    }
+
+    return res.status(201).json({
+      order: createdOrder,
+    });
+  } catch (err) {
+    console.error('POST /api/orders error:', err);
+    const message = err instanceof Error ? err.message : 'Failed to create order';
+    return res.status(500).json({ error: message });
+  }
 }
