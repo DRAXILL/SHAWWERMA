@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-ro
 import { getTelegramWebApp, initTelegramApp } from './lib/tg';
 import { MenuPage } from './pages/MenuPage';
 import { CartPage } from './pages/CartPage';
+import { OrdersHistoryPage } from './pages/OrdersHistoryPage';
 import { OrderStatusPage } from './pages/OrderStatusPage';
 
 interface AppRoutesProps {
@@ -21,6 +22,8 @@ function AppRoutes({ cart, onChangeQty, onClearCart }: AppRoutesProps) {
 
     const handleBack = () => {
       if (location.pathname.startsWith('/orders/')) {
+        navigate('/orders');
+      } else if (location.pathname === '/orders') {
         navigate('/');
       } else {
         navigate(-1);
@@ -46,6 +49,7 @@ function AppRoutes({ cart, onChangeQty, onClearCart }: AppRoutesProps) {
         path="/cart"
         element={<CartPage cart={cart} onChangeQty={onChangeQty} onClearCart={onClearCart} />}
       />
+      <Route path="/orders" element={<OrdersHistoryPage />} />
       <Route path="/orders/:id" element={<OrderStatusPage />} />
     </Routes>
   );
