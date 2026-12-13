@@ -68,8 +68,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ON CONFLICT (telegram_id) DO UPDATE SET
         username = EXCLUDED.username,
         first_name = EXCLUDED.first_name,
-        last_name = EXCLUDED.last_name,
-        updated_at = NOW()
+        last_name = EXCLUDED.last_name
       RETURNING id
     `;
 
