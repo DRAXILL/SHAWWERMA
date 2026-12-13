@@ -75,6 +75,11 @@ export function OrderStatusPage() {
           <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>
             {STATUS_LABELS[order.status] ?? order.status}
           </div>
+          {order.comment && (
+            <div style={{ fontSize: 13, color: 'var(--hint)', marginTop: 6 }}>
+              Комментарий: {order.comment}
+            </div>
+          )}
           <div style={{ fontSize: 12, color: 'var(--hint)', marginTop: 8 }}>
             Статус обновляется автоматически каждые 5 сек, пока вкладка открыта
           </div>
@@ -85,8 +90,11 @@ export function OrderStatusPage() {
         <div className="card">
           <div style={{ fontWeight: 700, marginBottom: 10 }}>Состав заказа</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {items.map((line) => (
-              <div key={line.menu_item_id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+            {items.map((line, idx) => (
+              <div
+                key={`${line.menu_item_id}-${idx}`}
+                style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}
+              >
                 <span>
                   {line.title} × {line.quantity}
                 </span>
@@ -95,7 +103,16 @@ export function OrderStatusPage() {
             ))}
           </div>
           {order && (
-            <div style={{ borderTop: '1px solid var(--border)', marginTop: 12, paddingTop: 10, display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+            <div
+              style={{
+                borderTop: '1px solid var(--border)',
+                marginTop: 12,
+                paddingTop: 10,
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontWeight: 700,
+              }}
+            >
               <span>Итого</span>
               <span>{Number(order.total_price).toFixed(0)}</span>
             </div>
