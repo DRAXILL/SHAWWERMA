@@ -6,6 +6,31 @@ export interface TelegramBackButton {
   offClick(callback: () => void): void;
 }
 
+export interface TelegramMainButtonParams {
+  text?: string;
+  color?: string;
+  text_color?: string;
+  is_active?: boolean;
+  is_visible?: boolean;
+}
+
+export interface TelegramMainButton {
+  text: string;
+  isVisible: boolean;
+  isActive: boolean;
+  isProgressVisible: boolean;
+  show(): void;
+  hide(): void;
+  enable(): void;
+  disable(): void;
+  showProgress(leaveActive?: boolean): void;
+  hideProgress(): void;
+  setText(text: string): void;
+  setParams(params: TelegramMainButtonParams): void;
+  onClick(callback: () => void): void;
+  offClick(callback: () => void): void;
+}
+
 export interface TelegramWebApp {
   initData: string;
   initDataUnsafe?: {
@@ -20,6 +45,7 @@ export interface TelegramWebApp {
   colorScheme?: 'light' | 'dark';
   themeParams?: Record<string, string>;
   BackButton?: TelegramBackButton;
+  MainButton?: TelegramMainButton;
   ready(): void;
   expand(): void;
   close(): void;

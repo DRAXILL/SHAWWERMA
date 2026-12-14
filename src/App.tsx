@@ -1,65 +1,36 @@
 import { useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { getTelegramWebApp, initTelegramApp } from './lib/tg';
-import { MenuPage } from './pages/MenuPage';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import type { AuthUser } from './lib/orders';
+import { apiFetch, initTelegramApp } from './lib/tg';
 import { CartPage } from './pages/CartPage';
+import { MenuPage } from './pages/MenuPage';
+import { OperatorPage } from './pages/OperatorPage';
 import { OrdersHistoryPage } from './pages/OrdersHistoryPage';
 import { OrderStatusPage } from './pages/OrderStatusPage';
 
-interface AppRoutesProps {
-  cart: Record<number, number>;
-  onChangeQty: (itemId: number, delta: number) => void;
-  onClearCart: () => void;
-}
-
-function AppRoutes({ cart, onChangeQty, onClearCart }: AppRoutesProps) {
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    const backButton = getTelegramWebApp()?.BackButton;
-    if (!backButton) return;
-
-    const handleBack = () => {
-      if (location.pathname.startsWith('/orders/')) {
-        navigate('/orders');
-      } else if (location.pathname === '/orders') {
-        navigate('/');
-      } else {
-        navigate(-1);
-      }
-    };
-
-    if (location.pathname === '/') {
-      backButton.hide();
-    } else {
-      backButton.show();
-      backButton.onClick(handleBack);
-    }
-
-    return () => {
-      backButton.offClick(handleBack);
-    };
-  }, [location.pathname, navigate]);
-
-  return (
-    <Routes>
-      <Route path="/" element={<MenuPage cart={cart} onChangeQty={onChangeQty} />} />
-      <Route
-        path="/cart"
-        element={<CartPage cart={cart} onChangeQty={onChangeQty} onClearCart={onClearCart} />}
-      />
-      <Route path="/orders" element={<OrdersHistoryPage />} />
-      <Route path="/orders/:id" element={<OrderStatusPage />} />
-    </Routes>
-  );
-}
-
 export function App() {
   const [cart, setCart] = useState<Record<number, number>>({});
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
     initTelegramApp();
+    let active = true;
+
+    apiFetch<{ user: AuthUser }>('/api/me')
+      .then((data) => {
+        if (active) setUser(data.user);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   function handleChangeQty(itemId: number, delta: number) {
@@ -81,7 +52,22 @@ export function App() {
 
   return (
     <BrowserRouter>
-      <AppRoutes cart={cart} onChangeQty={handleChangeQty} onClearCart={handleClearCart} />
+      <Routes>
+        <Route
+          path="/"
+          element={<MenuPage user={user} cart={cart} onChangeQty={handleChangeQty} />}
+        />
+        <Route
+          path="/cart"
+          element={<CartPage cart={cart} onChangeQty={handleChangeQty} onClearCart={handleClearCart} />}
+        />
+        <Route path="/orders" element={<OrdersHistoryPage />} />
+        <Route path="/orders/:id" element={<OrderStatusPage />} />
+        <Route
+          path="/operator"
+          element={<OperatorPage user={user} authLoading={authLoading} />}
+        />
+      </Routes>
     </BrowserRouter>
   );
 }

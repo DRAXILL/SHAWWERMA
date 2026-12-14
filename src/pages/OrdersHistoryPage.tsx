@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useBackButton } from '../components/useBackButton';
+import { formatOrderDate, formatPrice, STATUS_LABELS } from '../lib/orders';
 import { apiFetch } from '../lib/tg';
 
 interface OrderSummary {
@@ -11,34 +13,16 @@ interface OrderSummary {
   items_count: number;
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  new: 'Принят, ожидает приготовления',
-  cooking: 'Готовим на гриле',
-  ready: 'Готов к выдаче',
-  completed: 'Выдан',
-  cancelled: 'Отменён',
-};
-
-function formatOrderDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString('ru-RU', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 export function OrdersHistoryPage() {
   const navigate = useNavigate();
+  useBackButton(() => navigate('/'));
+
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
 
     apiFetch<{ orders: OrderSummary[] }>('/api/orders/history')
       .then((data) => {
@@ -62,7 +46,7 @@ export function OrdersHistoryPage() {
   return (
     <div className="app-container">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-        <button type="button" className="btn btn-secondary" onClick={() => navigate('/')}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate('/')}>
           В меню
         </button>
         <h1 style={{ margin: 0, fontSize: 22 }}>Мои заказы</h1>
@@ -95,7 +79,7 @@ export function OrdersHistoryPage() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span style={{ fontWeight: 700, fontSize: 16 }}>Заказ #{order.id}</span>
-              <span style={{ fontWeight: 700, fontSize: 16 }}>{Number(order.total_price).toFixed(0)}</span>
+              <span style={{ fontWeight: 700, fontSize: 16 }}>{formatPrice(order.total_price)}</span>
             </div>
 
             <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600 }}>

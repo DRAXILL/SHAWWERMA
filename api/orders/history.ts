@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { sql } from '../../server/db.js';
-import { verifyTelegramInitData } from '../../server/auth.js';
+import { authenticateRequest, sendApiError } from '../../server/auth.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') {
@@ -9,23 +9,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const rawInitData =
-      (req.headers['x-telegram-init-data'] as string | undefined) ||
-      (typeof req.query?.initData === 'string' ? req.query.initData : '');
-
-    let tgUser: ReturnType<typeof verifyTelegramInitData>;
-    try {
-      tgUser = verifyTelegramInitData(rawInitData);
-    } catch (authErr) {
-      const msg = authErr instanceof Error ? authErr.message : 'Unauthorized';
-      const statusCode = msg.includes('BOT_TOKEN') ? 500 : 401;
-      return res.status(statusCode).json({ error: msg });
-    }
+    const user = authenticateRequest(req);
 
     const userRows = await sql`
       SELECT id
       FROM users
-      WHERE telegram_id = ${tgUser.id}
+      WHERE telegram_id = ${user.id}
       LIMIT 1
     `;
 
@@ -41,6 +30,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         o.total_price,
         o.comment,
         o.created_at,
+        o.updated_at,
         COALESCE(
           (
             SELECT SUM(oi.quantity)::int
@@ -52,13 +42,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       FROM orders o
       WHERE o.user_id = ${userId}
       ORDER BY o.created_at DESC, o.id DESC
-      LIMIT 30
+      LIMIT 50
     `;
 
     return res.status(200).json({ orders });
   } catch (err) {
-    console.error('GET /api/orders/history error:', err);
-    const message = err instanceof Error ? err.message : 'Failed to load orders history';
-    return res.status(500).json({ error: message });
+    return sendApiError(res, err);
   }
 }
