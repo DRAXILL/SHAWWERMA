@@ -1,194 +1,266 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { MainButton } from '../components/MainButton';
-import { formatPrice, type AuthUser, type Category, type MenuItem } from '../lib/orders';
-import { apiFetch } from '../lib/tg';
+import { BottomNav } from '../components/BottomNav';
+import { FoodImage } from '../components/FoodImage';
+import { useAppState } from '../context/useAppState';
+import { formatPrice, type MenuItem } from '../lib/orders';
 
 export type { MenuItem };
 
-interface MenuPageProps {
-  user: AuthUser | null;
-  cart: Record<number, number>;
-  onChangeQty: (itemId: number, delta: number) => void;
-}
-
-export function MenuPage({ user, cart, onChangeQty }: MenuPageProps) {
+export function MenuPage() {
   const navigate = useNavigate();
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [items, setItems] = useState<MenuItem[]>([]);
+  const {
+    user,
+    profile,
+    categories,
+    items,
+    modifiers,
+    menuLoading,
+    menuError,
+    favoriteIds,
+    cartCount,
+    cartSubtotal,
+    refreshMenu,
+    toggleFavorite,
+    addToCart,
+  } = useAppState();
+
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | 'all'>('all');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    apiFetch<{ categories?: Category[]; items: MenuItem[] }>('/api/menu')
-      .then((data) => {
-        if (!active) return;
-        setCategories(data.categories ?? []);
-        setItems(data.items ?? []);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : 'Ошибка загрузки меню');
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  const [addingId, setAddingId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
 
   const visibleItems =
     selectedCategoryId === 'all'
       ? items
       : items.filter((item) => item.category_id === selectedCategoryId);
 
-  const totalCount = Object.values(cart).reduce((sum, qty) => sum + qty, 0);
-  const totalSum = items.reduce(
-    (sum, item) => sum + Number(item.price) * (cart[item.id] ?? 0),
-    0
-  );
+  const defaultSize = modifiers.sizes.find((s) => s.is_default) ?? modifiers.sizes[0] ?? null;
+  const defaultSauce = modifiers.sauces.find((s) => s.is_default) ?? null;
+
+  async function handleQuickAdd(item: MenuItem) {
+    if (addingId !== null) return;
+    setAddingId(item.id);
+    try {
+      await addToCart({
+        menuItemId: item.id,
+        sizeId: item.is_customizable !== false && defaultSize ? defaultSize.id : null,
+        sauceIds: item.is_customizable !== false && defaultSauce ? [defaultSauce.id] : [],
+        addonIds: [],
+        exclusionIds: [],
+        quantity: 1,
+      });
+      setFeedback(`«${item.title}» добавлена в корзину`);
+      window.setTimeout(() => setFeedback(null), 2200);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Не удалось добавить');
+    } finally {
+      setAddingId(null);
+    }
+  }
+
+  const displayName = profile?.full_name || user?.firstName || 'Гость';
 
   return (
-    <div className="app-container">
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 8,
-          marginBottom: 14,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22 }}>Shawerma</h1>
-          {user && (
-            <div style={{ fontSize: 12, color: 'var(--hint)' }}>
-              {user.firstName}
-              {user.isAdmin ? ' · Оператор' : ''}
+    <div className="app-shell">
+      <div className="app-container">
+        <header className="page-header">
+          <div>
+            <div className="brand-mark">
+              <span className="brand-dot" />
+              <h1 className="page-title">SHAWWERMA</h1>
             </div>
-          )}
-        </div>
+            <div className="page-subtitle">
+              {displayName}
+              {user?.isAdmin ? ' · Администратор' : ''}
+            </div>
+          </div>
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Link to="/orders" className="btn btn-secondary btn-sm">
-            Заказы
-          </Link>
-          {user?.isAdmin && (
-            <Link to="/operator" className="btn btn-secondary btn-sm">
-              Оператор
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <Link to="/profile" className="btn btn-secondary btn-sm">
+              Профиль
             </Link>
-          )}
-          <Link to="/cart" className="btn btn-sm">
-            Корзина ({totalCount})
-          </Link>
-        </div>
-      </div>
+            {cartCount > 0 && (
+              <Link to="/cart" className="btn btn-sm">
+                {formatPrice(cartSubtotal)}
+              </Link>
+            )}
+          </div>
+        </header>
 
-      {categories.length > 0 && (
-        <div className="tabs-row">
-          <button
-            type="button"
-            className={`tab-pill ${selectedCategoryId === 'all' ? 'active' : ''}`}
-            onClick={() => setSelectedCategoryId('all')}
+        {feedback && (
+          <div
+            className="card pop-in"
+            style={{
+              marginBottom: 12,
+              padding: '10px 12px',
+              borderColor: 'var(--accent-border)',
+              background: 'var(--accent-soft)',
+              fontSize: 13,
+              fontWeight: 600,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
           >
-            Все
-          </button>
-          {categories.map((cat) => (
+            <span>{feedback}</span>
+            <Link to="/cart" style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 700 }}>
+              В корзину →
+            </Link>
+          </div>
+        )}
+
+        {categories.length > 0 && (
+          <div className="tabs-row" role="tablist" aria-label="Категории меню">
             <button
-              key={cat.id}
               type="button"
-              className={`tab-pill ${selectedCategoryId === cat.id ? 'active' : ''}`}
-              onClick={() => setSelectedCategoryId(cat.id)}
+              className={`tab-pill ${selectedCategoryId === 'all' ? 'active' : ''}`}
+              onClick={() => setSelectedCategoryId('all')}
             >
-              {cat.name}
+              Все
             </button>
-          ))}
-        </div>
-      )}
-
-      {loading && <p style={{ color: 'var(--hint)' }}>Загружаем меню...</p>}
-      {error && <p style={{ color: '#dc2626' }}>{error}</p>}
-
-      {!loading && !error && visibleItems.length === 0 && (
-        <div className="card" style={{ textAlign: 'center', color: 'var(--hint)' }}>
-          В этой категории пока нет доступных блюд
-        </div>
-      )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {visibleItems.map((item) => {
-          const qty = cart[item.id] ?? 0;
-          return (
-            <div key={item.id} className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 16 }}>{item.title}</div>
-                  {item.description && (
-                    <div style={{ color: 'var(--hint)', fontSize: 13, marginTop: 4 }}>
-                      {item.description}
-                    </div>
-                  )}
-                </div>
-                <div style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  {formatPrice(item.price)}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  alignItems: 'center',
-                  gap: 8,
-                  marginTop: 12,
-                }}
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`tab-pill ${selectedCategoryId === cat.id ? 'active' : ''}`}
+                onClick={() => setSelectedCategoryId(cat.id)}
               >
-                {qty > 0 ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => onChangeQty(item.id, -1)}
-                    >
-                      −
-                    </button>
-                    <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 600 }}>
-                      {qty}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => onChangeQty(item.id, 1)}
-                    >
-                      +
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => onChangeQty(item.id, 1)}
-                  >
-                    Добавить
-                  </button>
-                )}
-              </div>
+                {cat.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {menuLoading && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="skeleton" style={{ height: 112 }} />
+            ))}
+          </div>
+        )}
+
+        {menuError && (
+          <div className="error-banner">
+            <span>{menuError}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refreshMenu()}>
+              Повторить
+            </button>
+          </div>
+        )}
+
+        {!menuLoading && !menuError && visibleItems.length === 0 && (
+          <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>В этой категории пока пусто</div>
+            <div style={{ fontSize: 13, color: 'var(--hint)', marginTop: 6 }}>
+              Попробуйте выбрать другую категорию или вернитесь позже.
             </div>
-          );
-        })}
+          </div>
+        )}
+
+        {!menuLoading && !menuError && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {visibleItems.map((item) => {
+              const isFav = favoriteIds.has(item.id);
+              const isAdding = addingId === item.id;
+              return (
+                <div key={item.id} className="card" style={{ padding: 12 }}>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'stretch' }}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => navigate(`/item/${item.id}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') navigate(`/item/${item.id}`);
+                      }}
+                      style={{ cursor: 'pointer', display: 'flex', gap: 12, flex: 1, minWidth: 0 }}
+                    >
+                      <FoodImage src={item.image_url} alt={item.title} width={88} height={88} />
+                      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.25 }}>
+                            {item.title}
+                          </div>
+                          {item.description && (
+                            <div
+                              style={{
+                                color: 'var(--hint)',
+                                fontSize: 12.5,
+                                marginTop: 4,
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {item.description}
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--text)', marginTop: 8 }}>
+                          {item.is_customizable !== false ? `от ${formatPrice(item.price)}` : formatPrice(item.price)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-end',
+                        gap: 8,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className={`icon-btn ${isFav ? 'active' : ''}`}
+                        aria-label={isFav ? 'Убрать из избранного' : 'В избранное'}
+                        onClick={() => void toggleFavorite(item.id)}
+                      >
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill={isFav ? 'currentColor' : 'none'}
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
+                          <path
+                            d="M12 20.5s-7.5-4.6-9.5-9.2C.9 7.6 3.5 4 7.2 4c2 0 3.7 1 4.8 2.6C13.1 5 14.8 4 16.8 4c3.7 0 6.3 3.6 4.7 7.3-2 4.6-9.5 9.2-9.5 9.2Z"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </button>
+
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => navigate(`/item/${item.id}`)}
+                          title="Настроить"
+                        >
+                          Собрать
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={isAdding}
+                          onClick={() => void handleQuickAdd(item)}
+                          aria-label={`Быстро добавить ${item.title}`}
+                        >
+                          {isAdding ? '…' : '+'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      <MainButton
-        text={`Перейти в корзину (${totalCount}) · ${formatPrice(totalSum)}`}
-        visible={totalCount > 0}
-        onClick={() => navigate('/cart')}
-      />
+      <BottomNav user={user} cartCount={cartCount} favoritesCount={favoriteIds.size} />
     </div>
   );
 }

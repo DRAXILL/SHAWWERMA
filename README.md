@@ -1,32 +1,85 @@
-# React + TypeScript + Vite
+# SHAWWERMA — Telegram Mini App
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Полноценное клиент-серверное Telegram Mini App для заказа шаурмы с конструктором состава, избранным, синхронизированной корзиной, оформлением доставки/самовывоза, уведомлениями в Telegram и панелью администратора/оператора.
 
-Currently, two official plugins are available:
+- **Telegram-бот:** [@SHAWWERMBOT](https://t.me/SHAWWERMBOT)
+- **Стек:** React 19, TypeScript, Vite, Vercel Serverless Functions (`@vercel/node`), Neon Postgres (`@neondatabase/serverless`), `@tma.js/init-data-node`
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## Возможности
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **Минималистичный тёмный интерфейс:** глубокий чёрный фон, тёмно-серые карточки, тёплый янтарный акцент, адаптация под управление одной рукой и интеграция с `Telegram.WebApp` (`MainButton`, `BackButton`, `HapticFeedback`).
+- **Конструктор шаурмы (`/item/:id`):** выбор размера, платных/бесплатных соусов, дополнительных ингредиентов, исключений и количества с динамическим пересчётом на клиенте и обязательной проверкой/пересчётом цен на сервере.
+- **Корзина и оформление заказа (`/cart`):** сохранение в БД между сессиями, редактирование конфигурации позиции через конструктор, автозаполнение ФИО, телефона и адреса доставки из профиля (`/profile`), выбор доставки или самовывоза, экран итогового подтверждения, идемпотентная отправка (`clientRequestId`), экран успеха и уведомление администраторам в Telegram.
+- **Избранное (`/favorites`):** привязка к Telegram-пользователю в БД, быстрое добавление в корзину и переход к настройке.
+- **История и статус заказов (`/orders`, `/orders/:id`):** автообновление статуса каждые 5 секунд, отмена нового заказа клиентом, уведомления клиенту при смене статуса (с сохранением `notify_error` при ошибке доставки без отката статуса).
+- **Панель администратора (`/operator`):** доступна только пользователям из `ADMIN_IDS`; сводка за день (новые, в работе, завершённые, количество и выручка), фильтрация и смена статусов заказов (с запретом изменения закрытых статусов `409`), CRUD категорий, блюд (фото только `https://`), размеров, добавок, соусов и исключений.
+- **Минималистичный Telegram-бот (`/api/bot/webhook`):** короткое приветствие на `/start` и кнопка `web_app` для входа в Mini App.
 
-## Expanding the Oxlint configuration
+---
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Переменные окружения
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+Скопируйте `.env.example` в `.env` и заполните значения (секреты хранятся только на сервере, без `VITE_*`):
+
+| Переменная | Обязательна | Описание |
+| --- | --- | --- |
+| `DATABASE_URL` | Да | Строка подключения к Neon Postgres |
+| `BOT_TOKEN` | Да | Токен Telegram-бота от `@BotFather` |
+| `ADMIN_IDS` | Да | Список Telegram ID администраторов через запятую |
+| `ALLOW_MOCK_AUTH` | Для dev | `1` для локального мок-режима (`localhost`/`127.0.0.1`, игнорируется вне `development`) |
+| `MINI_APP_URL` | Опционально | HTTPS-URL приложения для кнопки бота (иначе берётся из `Host`) |
+| `TELEGRAM_WEBHOOK_SECRET` | Опционально | Секрет для проверки заголовка `x-telegram-bot-api-secret-token` на webhook |
+
+---
+
+## Локальный запуск
+
+1. Установите зависимости:
+   ```bash
+   npm install
+   ```
+2. Примените SQL-миграции из `db/migrations/` (`001_init.sql`, `002_categories_and_notify_error.sql`, `003_full_app_schema.sql`) в вашей базе Neon Postgres.
+3. Запустите dev-сервер (рекомендуется `vercel dev` для одновременной работы фронтенда и `api/`):
+   ```bash
+   vercel dev
+   ```
+   Для локального мок-входа в браузере (при `ALLOW_MOCK_AUTH=1`):
+   - Клиент: `http://localhost:3000/?mock=client`
+   - Администратор: `http://localhost:3000/?mock=admin`
+   - Сброс мок-режима: `http://localhost:3000/?mock=off`
+
+### Настройка webhook Telegram-бота (после деплоя на Vercel)
+
+```bash
+curl -X POST "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://<your-domain>/api/bot/webhook","secret_token":"<TELEGRAM_WEBHOOK_SECRET>"}'
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+---
+
+## API-эндпоинты
+
+### Пользователь и каталог
+- `GET /api/me` — проверка `initData` (окно 24 часа) и получение профиля пользователя
+- `PATCH /api/me` — обновление сохранённых контактов и адреса доставки
+- `GET /api/menu` — категории, доступные блюда, размеры, добавки, соусы, исключения, точки самовывоза и правила доставки (`?all=1` для администратора)
+- `GET /api/favorites` / `POST /api/favorites` / `DELETE /api/favorites` — список и переключение избранного
+
+### Корзина и заказы
+- `GET /api/cart` / `POST /api/cart` / `PATCH /api/cart` / `DELETE /api/cart` — синхронизированная корзина с серверным пересчётом
+- `GET /api/orders` — заказы текущего пользователя (или все заказы + дневная сводка для администратора)
+- `POST /api/orders` — создание заказа (серверный расчёт цен и доставки, идемпотентность по `clientRequestId`, очистка корзины, уведомление администраторам)
+- `GET /api/orders/history` — история заказов текущего пользователя
+- `GET /api/orders/:id` — детали заказа (`404` для чужого заказа)
+- `PATCH /api/orders/:id` — смена статуса заказа (`409` для закрытых заказов `done` / `completed` / `cancelled`, уведомление клиента с записью `notify_error`)
+
+### Панель администратора (`ADMIN_IDS`)
+- `GET / POST /api/admin/categories`, `PATCH / DELETE /api/admin/categories/:id` — управление категориями
+- `GET / POST /api/admin/menu`, `PATCH / DELETE /api/admin/menu/:id` — управление блюдами (фото строго `https://`)
+- `GET / POST / PATCH / DELETE /api/admin/modifiers` — управление размерами, добавками, соусами и исключениями
+
+### Бот
+- `POST /api/bot/webhook` — обработчик обновлений Telegram-бота (`/start`)

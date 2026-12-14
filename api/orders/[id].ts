@@ -57,9 +57,14 @@ async function handleGetOrder(req: VercelRequest, res: VercelResponse) {
       oi.menu_item_id,
       oi.quantity,
       oi.unit_price,
-      mi.title
+      COALESCE(oi.item_title, mi.title) AS title,
+      oi.size_name,
+      oi.addons,
+      oi.sauces,
+      oi.exclusions,
+      oi.config_summary
     FROM order_items oi
-    JOIN menu_items mi ON mi.id = oi.menu_item_id
+    LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id
     WHERE oi.order_id = ${orderId}
     ORDER BY oi.id ASC
   `;
@@ -93,14 +98,17 @@ async function handlePatchOrder(req: VercelRequest, res: VercelResponse) {
     throw new HttpError(404, 'Заказ не найден');
   }
 
-  if (CLOSED_STATUSES.has(String(existing.status))) {
+  const currentStatus = String(existing.status);
+  if (CLOSED_STATUSES.has(currentStatus)) {
     throw new HttpError(409, 'Закрытый заказ нельзя изменить');
   }
 
   if (!user.isAdmin) {
-    if (String(existing.status) !== 'new' || nextStatus !== 'cancelled') {
+    if (currentStatus !== 'new' || nextStatus !== 'cancelled') {
       throw new HttpError(403, 'Клиент может только отменить новый заказ');
     }
+  } else if (nextStatus === 'new' && currentStatus !== 'new') {
+    throw new HttpError(400, 'Нельзя вернуть заказ обратно в статус «Новый»');
   }
 
   const notifyError = await sendOrderStatusNotification(

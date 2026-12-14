@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { sql } from '../../../server/db.js';
 import { getRequestUrl, HttpError, requireAdminRequest, sendApiError } from '../../../server/auth.js';
+import { validateHttpsImageUrl } from '../../../server/catalog.js';
 
 function parseId(req: VercelRequest): number {
   const queryId = Array.isArray(req.query?.id) ? req.query.id[0] : req.query?.id;
@@ -23,7 +24,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (req.method === 'PATCH') {
       const existingRows = await sql`
-        SELECT id, category_id, title, description, price, image_url, is_available, sort_order
+        SELECT id, category_id, title, description, price, image_url, is_available, is_customizable, sort_order
         FROM menu_items
         WHERE id = ${itemId}
         LIMIT 1
@@ -70,15 +71,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const imageUrl =
         req.body?.image_url !== undefined
-          ? typeof req.body.image_url === 'string' && req.body.image_url.trim().length > 0
-            ? req.body.image_url.trim()
-            : null
+          ? validateHttpsImageUrl(req.body.image_url)
           : existing.image_url;
 
       const isAvailable =
         req.body?.is_available !== undefined
           ? Boolean(req.body.is_available)
           : Boolean(existing.is_available);
+
+      const isCustomizable =
+        req.body?.is_customizable !== undefined
+          ? Boolean(req.body.is_customizable)
+          : existing.is_customizable === undefined
+            ? true
+            : Boolean(existing.is_customizable);
 
       const sortOrder =
         req.body?.sort_order !== undefined
@@ -98,9 +104,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             price = ${price.toFixed(2)},
             image_url = ${imageUrl},
             is_available = ${isAvailable},
+            is_customizable = ${isCustomizable},
             sort_order = ${sortOrder}
           WHERE id = ${itemId}
-          RETURNING id, category_id, title, description, price, image_url, is_available, sort_order
+          RETURNING id, category_id, title, description, price, image_url, is_available, is_customizable, sort_order
         `;
         return res.status(200).json({ item: updated[0] });
       } catch (err) {

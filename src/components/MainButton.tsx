@@ -45,6 +45,8 @@ export function MainButton({
     }
     mb.setParams({
       text,
+      color: '#f59e0b',
+      text_color: '#09090b',
       is_visible: true,
       is_active: !disabled && !loading,
     });
@@ -60,24 +62,18 @@ export function MainButton({
   }
 
   return (
-    <div
-      style={{
-        position: 'sticky',
-        bottom: 0,
-        paddingTop: 10,
-        paddingBottom: 'calc(10px + var(--tg-safe-area-inset-bottom, 0px))',
-        background: 'var(--bg, #ffffff)',
-      }}
-    >
-      <button
-        type="button"
-        className="btn"
-        disabled={disabled || loading}
-        onClick={() => cbRef.current()}
-        style={{ width: '100%' }}
-      >
-        {loading ? 'Отправка...' : text}
-      </button>
+    <div className="sticky-cta">
+      <div className="sticky-cta__inner">
+        <button
+          type="button"
+          className="btn"
+          disabled={disabled || loading}
+          onClick={() => cbRef.current()}
+          style={{ width: '100%' }}
+        >
+          {loading ? 'Обработка...' : text}
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,22 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { BottomNav } from '../components/BottomNav';
 import { useBackButton } from '../components/useBackButton';
-import { formatOrderDate, formatPrice, STATUS_LABELS } from '../lib/orders';
+import { useAppState } from '../context/useAppState';
+import {
+  CLOSED_STATUSES,
+  formatOrderDate,
+  formatPrice,
+  STATUS_LABELS,
+  type OrderSummary,
+} from '../lib/orders';
 import { apiFetch } from '../lib/tg';
-
-interface OrderSummary {
-  id: number;
-  status: string;
-  total_price: string | number;
-  comment: string | null;
-  created_at: string;
-  items_count: number;
-}
 
 export function OrdersHistoryPage() {
   const navigate = useNavigate();
   useBackButton(() => navigate('/'));
 
+  const { user, cartCount, favoriteIds } = useAppState();
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,69 +44,83 @@ export function OrdersHistoryPage() {
   }, []);
 
   return (
-    <div className="app-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate('/')}>
-          В меню
-        </button>
-        <h1 style={{ margin: 0, fontSize: 22 }}>Мои заказы</h1>
-      </div>
-
-      {loading && <div className="card">Загружаем заказы...</div>}
-      {error && <p style={{ color: '#dc2626' }}>{error}</p>}
-
-      {!loading && !error && orders.length === 0 && (
-        <div className="card" style={{ textAlign: 'center' }}>
-          <p style={{ color: 'var(--hint)', marginTop: 0 }}>У тебя пока нет заказов</p>
-          <button type="button" className="btn" onClick={() => navigate('/')}>
-            Перейти в меню
+    <div className="app-shell">
+      <div className="app-container">
+        <header className="page-header">
+          <div>
+            <h1 className="page-title">Мои заказы</h1>
+            <div className="page-subtitle">История и текущие статусы</div>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate('/profile')}>
+            Профиль
           </button>
+        </header>
+
+        {loading && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {[1, 2].map((n) => (
+              <div key={n} className="skeleton" style={{ height: 100 }} />
+            ))}
+          </div>
+        )}
+
+        {error && <div className="error-banner">{error}</div>}
+
+        {!loading && !error && orders.length === 0 && (
+          <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+            <div style={{ fontSize: 16, fontWeight: 700 }}>У тебя пока нет заказов</div>
+            <div style={{ fontSize: 13, color: 'var(--hint)', marginTop: 6 }}>
+              Оформи первый заказ в меню — и здесь появится его статус.
+            </div>
+            <button type="button" className="btn" style={{ marginTop: 14 }} onClick={() => navigate('/')}>
+              Открыть меню
+            </button>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {orders.map((order) => {
+            const isClosed = CLOSED_STATUSES.has(order.status);
+            const badgeClass =
+              order.status === 'cancelled'
+                ? 'status-badge--danger'
+                : isClosed
+                  ? 'status-badge--success'
+                  : 'status-badge--active';
+
+            return (
+              <button
+                key={order.id}
+                type="button"
+                className="card card-interactive"
+                onClick={() => navigate(`/orders/${order.id}`)}
+                style={{ textAlign: 'left', width: '100%' }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontWeight: 800, fontSize: 16 }}>Заказ #{order.id}</span>
+                  <span style={{ fontWeight: 800, fontSize: 16 }}>{formatPrice(order.total_price)}</span>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                  <span className={`status-badge ${badgeClass}`}>
+                    {STATUS_LABELS[order.status] ?? order.status}
+                  </span>
+                  <span style={{ fontSize: 12, color: 'var(--hint)' }}>
+                    {order.fulfillment_type === 'pickup' ? 'Самовывоз' : 'Доставка'} · {order.items_count} шт.
+                  </span>
+                </div>
+
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>
+                  {formatOrderDate(order.created_at)}
+                  {order.comment ? ` · ${order.comment}` : ''}
+                </div>
+              </button>
+            );
+          })}
         </div>
-      )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {orders.map((order) => (
-          <button
-            key={order.id}
-            type="button"
-            className="card"
-            onClick={() => navigate(`/orders/${order.id}`)}
-            style={{
-              textAlign: 'left',
-              cursor: 'pointer',
-              width: '100%',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontWeight: 700, fontSize: 16 }}>Заказ #{order.id}</span>
-              <span style={{ fontWeight: 700, fontSize: 16 }}>{formatPrice(order.total_price)}</span>
-            </div>
-
-            <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600 }}>
-              {STATUS_LABELS[order.status] ?? order.status}
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: 12,
-                color: 'var(--hint)',
-                marginTop: 6,
-              }}
-            >
-              <span>Позиций: {order.items_count}</span>
-              <span>{formatOrderDate(order.created_at)}</span>
-            </div>
-
-            {order.comment && (
-              <div style={{ fontSize: 12, color: 'var(--hint)', marginTop: 6 }}>
-                Комментарий: {order.comment}
-              </div>
-            )}
-          </button>
-        ))}
       </div>
+
+      <BottomNav user={user} cartCount={cartCount} favoritesCount={favoriteIds.size} />
     </div>
   );
 }

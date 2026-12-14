@@ -11,6 +11,28 @@ export function initTelegramApp() {
   if (!tg) return;
   tg.ready();
   tg.expand();
+  try {
+    tg.setHeaderColor?.('#09090b');
+    tg.setBackgroundColor?.('#09090b');
+  } catch {
+    // Ignore on older Telegram WebApp clients
+  }
+}
+
+export function hapticImpact(style: 'light' | 'medium' | 'heavy' = 'light') {
+  try {
+    getTelegramWebApp()?.HapticFeedback?.impactOccurred(style);
+  } catch {
+    // Ignore outside Telegram
+  }
+}
+
+export function hapticSuccess() {
+  try {
+    getTelegramWebApp()?.HapticFeedback?.notificationOccurred('success');
+  } catch {
+    // Ignore outside Telegram
+  }
 }
 
 export function getInitData(): string {
@@ -58,7 +80,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(
-      typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`
+      typeof data?.error === 'string' ? data.error : `Ошибка запроса (${res.status})`
     );
   }
 

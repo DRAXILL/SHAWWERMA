@@ -31,6 +31,12 @@ export interface TelegramMainButton {
   offClick(callback: () => void): void;
 }
 
+export interface TelegramHapticFeedback {
+  impactOccurred(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
+  notificationOccurred(type: 'error' | 'success' | 'warning'): void;
+  selectionChanged(): void;
+}
+
 export interface TelegramWebApp {
   initData: string;
   initDataUnsafe?: {
@@ -46,6 +52,9 @@ export interface TelegramWebApp {
   themeParams?: Record<string, string>;
   BackButton?: TelegramBackButton;
   MainButton?: TelegramMainButton;
+  HapticFeedback?: TelegramHapticFeedback;
+  setHeaderColor?(color: string): void;
+  setBackgroundColor?(color: string): void;
   ready(): void;
   expand(): void;
   close(): void;
